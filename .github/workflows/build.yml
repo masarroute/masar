@@ -14,9 +14,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Scaffold the Android project
         run: |
           mkdir -p app/src/main/java/com/masarroute/app app/src/main/assets app/src/main/res/values
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          gradle wrapper --gradle-version 8.7 --no-daemon -q || true
+          ls -la gradlew 2>/dev/null || echo "no wrapper generated"
           curl -sSL https://masarroute.github.io/masar/index.html -o app/src/main/assets/index.html
           test -s app/src/main/assets/index.html
           cat > settings.gradle <<'EOF'
@@ -70,6 +78,8 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
               <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -283,7 +293,23 @@ jobs:
           echo java-written
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          if [ -x ./gradlew ]; then ./gradlew assembleDebug --no-daemon --stacktrace > build.log 2>&1; else gradle assembleDebug --no-daemon --stacktrace > build.log 2>&1; fi
+          code=$?
+          if [ $code -ne 0 ]; then
+            {
+              echo "### Gradle failed with exit $code"
+              echo '```'
+              grep -n -E "What went wrong|FAILURE:|error:|Could not|Caused by:|A problem occurred|Minimum supported|SDK location|not found" build.log | head -30
+              echo '```'
+              echo '### Last 25 lines'
+              echo '```'
+              tail -25 build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit $code
+          fi
 
       - name: Publish APK
         uses: softprops/action-gh-release@v2
