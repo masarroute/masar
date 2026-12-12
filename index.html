@@ -800,8 +800,15 @@ function renderTraceMap(route){
     .bindTooltip('البداية', { direction: 'top' }).addTo(st.layer);
   L.circleMarker([ptLat(p1), ptLon(p1)], { radius: 8, color: '#0a0e13', weight: 2, fillColor: '#e5484d', fillOpacity: 1 })
     .bindTooltip('الوصول', { direction: 'top' }).addTo(st.layer);
-  var b = L.latLngBounds(route.pts.map(function(p){ return [ptLat(p), ptLon(p)]; }));
-  st.map.fitBounds(b, { padding: [26, 26] });
+  if (st.fitted !== route.id){
+    var b = L.latLngBounds(route.pts.map(function(p){ return [ptLat(p), ptLon(p)]; }));
+    st.map.fitBounds(b, { padding: [26, 26] });
+    st.fitted = route.id;
+  }
+  if (S.fix && S.fix.acc != null && S.fix.acc < 120){
+    L.circleMarker([S.fix.lat, S.fix.lon], { radius: 7, color: '#0a0e13', weight: 2, fillColor: '#73a89a', fillOpacity: 1 })
+      .bindTooltip('أنت هنا', { direction: 'top' }).addTo(st.layer);
+  }
   return true;
 }
 function meIcon(heading){
@@ -1051,7 +1058,7 @@ function render(){
 }
 function afterRender(){
   if (S.screen === 'record' && S.active) showTrace(S.active);
-  if (S.screen === 'route' && S.route) showTrace(S.route);
+  if (S.screen === 'route' && S.route){ if (watchId == null) startWatch(); showTrace(S.route); }
   if (S.screen === 'nav'){ updateLive(); drawNav(); }
   updateLive();
 }
@@ -1087,6 +1094,8 @@ function tick(){
     if (tickCount % 3 === 0) showTrace(S.active);
   } else if (S.screen === 'nav'){
     updateLive();
+  } else if (S.screen === 'route' && S.fix && tickCount % 6 === 0){
+    showTrace(S.route);
   }
 }
 
