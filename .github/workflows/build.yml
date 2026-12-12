@@ -29,7 +29,7 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           echo "gradle on PATH: $(gradle --version | head -3 | tr '\n' ' ')"
           ls -la gradlew 2>/dev/null || echo "no wrapper generated"
-          curl -sSL https://masarroute.github.io/masar/index.html -o app/src/main/assets/index.html
+          cp index.html app/src/main/assets/index.html
           test -s app/src/main/assets/index.html
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -49,6 +49,7 @@ jobs:
           cat > gradle.properties <<'EOF'
           org.gradle.jvmargs=-Xmx2048m
           android.nonTransitiveRClass=true
+          android.useAndroidX=true
           EOF
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' }
@@ -59,8 +60,8 @@ jobs:
                   applicationId 'com.masarroute.app'
                   minSdk 23
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '1.1'
               }
               buildTypes {
                   debug { }
@@ -71,6 +72,9 @@ jobs:
                   targetCompatibility JavaVersion.VERSION_17
               }
               lint { abortOnError false }
+          }
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.11.0'
           }
           EOF
           cat > app/src/main/res/values/strings.xml <<'EOF'
@@ -129,8 +133,12 @@ jobs:
           import android.os.Looper;
           import android.webkit.GeolocationPermissions;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.webkit.WebViewAssetLoader;
 
           public class MainActivity extends Activity {
               static MainActivity inst;
@@ -150,6 +158,20 @@ jobs:
                   s.setDatabaseEnabled(true);
                   s.setAllowFileAccess(true);
                   s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setAllowFileAccessFromFileURLs(true);
+                  s.setAllowUniversalAccessFromFileURLs(true);
+                  s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                  s.setBlockNetworkImage(false);
+                  s.setUserAgentString(s.getUserAgentString() + " MasarApp/1.1");
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          return loader.shouldInterceptRequest(request.getUrl());
+                      }
+                  });
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
                       public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
@@ -157,7 +179,7 @@ jobs:
                       }
                   });
                   setContentView(web);
-                  web.loadUrl("file:///android_asset/index.html");
+                  web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
                   if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                       requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS}, 1);
                   }
@@ -191,7 +213,7 @@ jobs:
                   if (a == null || a.web == null) return;
                   a.ui.post(() -> {
                       if (a.web == null) return;
-                      String js = "window.__masar && window.__masar.feed(" + l.getLatitude() + "," + l.getLongitude()
+                      String js = "window.__masarNativeFixes=(window.__masarNativeFixes||0)+1; window.__masar && window.__masar.feed(" + l.getLatitude() + "," + l.getLongitude()
                               + "," + (l.hasAccuracy() ? l.getAccuracy() : 25f) + ","
                               + (l.hasSpeed() ? l.getSpeed() : -1f) + "," + l.getTime() + ")";
                       a.web.evaluateJavascript(js, null);
@@ -325,8 +347,8 @@ jobs:
       - name: Publish APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0
-          name: مسار 1.0
+          tag_name: v1.1
+          name: مسار 1.1
           body: نسخة تجريبية من تطبيق مسار.
           files: app/build/outputs/apk/debug/app-debug.apk
 
