@@ -475,14 +475,19 @@ function pauseRecording(){
   persistActive(); render();
   toast(S.active.paused ? 'التسجيل متوقف مؤقتًا' : 'كمّل التسجيل');
 }
+var lastBumpAt = 0;
 function dropBump(){
   if (!S.active) return;
+  var nowMs = Date.now();
+  if (nowMs - lastBumpAt < 2500) return;      // one tap, one bump (WebView can fire a ghost click)
+  lastBumpAt = nowMs;
   var r = S.active, lp = lastPoint(r);
   if (!lp && S.fix){ addFix(r, S.fix); lp = lastPoint(r); }
   if (!lp) { toast('مفيش إشارة GPS لسه'); return; }
   var lat = S.fix ? S.fix.lat : ptLat(lp), lon = S.fix ? S.fix.lon : ptLon(lp);
   r.bumps.push({ d: null, lat: lat, lon: lon, auto: false, t: Math.round((Date.now() - r.startedAt) / 1000) });
-  persistActive(); render();
+  persistActive();
+  if (S.screen === 'record' && window.L) renderTraceMap(r); else render();
   toast('اتسجل مطب');
   if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
 }
@@ -756,7 +761,7 @@ function mapFor(kind){
   if (st && st.el === el) return st;
   if (st && st.map){ try { st.map.remove(); } catch (e) {} }
   var map = L.map(el, { zoomControl: false, preferCanvas: true });
-  var tiles = L.tileLayer(TILE_URL, { maxZoom: 19, minZoom: 3, attribution: TILE_ATTR, crossOrigin: true });
+  var tiles = L.tileLayer(TILE_URL, { maxZoom: 19, minZoom: 3, attribution: TILE_ATTR });
   var errs = 0;
   tiles.on('tileerror', function(){
     errs++;
@@ -849,6 +854,7 @@ function gpsChip(){
     else if (acc <= 45){ cls = 'warn'; txt = 'إشارة متوسطة ±' + Math.round(acc) + ' م'; }
     else { cls = 'bad'; txt = 'إشارة ضعيفة ±' + Math.round(acc) + ' م'; }
   }
+  if (window.__masarNativeFixes) txt += ' • من التطبيق';
   return '<span class="chip ' + cls + '"><span class="dot"></span>' + txt + '</span>';
 }
 function wakeChip(){
