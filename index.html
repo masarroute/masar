@@ -755,7 +755,7 @@ var mapState = { trace: null, nav: null };
 
 function mapFor(kind){
   if (!window.L) return null;
-  var el = document.getElementById(kind === 'nav' ? 'navmap' : 'map');
+  var el = document.getElementById(kind === 'nav' ? 'navmap' : (kind === 'home' ? 'homemap' : 'map'));
   if (!el) return null;
   var st = mapState[kind];
   if (st && st.el === el) return st;
@@ -808,6 +808,20 @@ function renderTraceMap(route){
   if (S.fix && S.fix.acc != null && S.fix.acc < 120){
     L.circleMarker([S.fix.lat, S.fix.lon], { radius: 7, color: '#0a0e13', weight: 2, fillColor: '#73a89a', fillOpacity: 1 })
       .bindTooltip('أنت هنا', { direction: 'top' }).addTo(st.layer);
+  }
+  return true;
+}
+function renderHomeMap(){
+  var st = mapFor('home');
+  if (!st) return false;
+  st.layer.clearLayers();
+  if (S.fix && S.fix.acc != null && S.fix.acc < 200){
+    L.marker([S.fix.lat, S.fix.lon], { icon: meIcon(S.nav ? S.nav.heading : 0), interactive: false }).addTo(st.layer);
+    L.circle([S.fix.lat, S.fix.lon], { radius: Math.max(12, S.fix.acc || 20), color: '#73a89a', weight: 1, fillColor: '#73a89a', fillOpacity: 0.12 }).addTo(st.layer);
+    st.map.setView([S.fix.lat, S.fix.lon], st.map.getZoom() || 16, { animate: false });
+  } else if (!st.centered){
+    st.map.setView([30.0444, 31.2357], 11);
+    st.centered = true;
   }
   return true;
 }
@@ -889,6 +903,8 @@ function screenHome(){
     '<div class="top"><div class="brand"><h1>مسار</h1><span>سجّل طريقك وارجع عليه</span></div>' +
       '<button class="iconbtn" data-act="help">؟</button></div>' +
     open +
+    '<div id="homemap" class="mapbox" style="height:34vh;min-height:200px"></div>' +
+    '<div id="homemapc" style="display:none"></div>' +
     '<button class="btn big primary" data-act="start">◎ ابدأ تسجيل مسار</button>' +
     '<div class="card flat">' +
       '<div class="top"><h2>مساراتك</h2><span class="tiny">' + S.routes.length + '</span></div>' +
@@ -1057,6 +1073,7 @@ function render(){
   afterRender();
 }
 function afterRender(){
+  if (S.screen === 'home'){ if (watchId == null) startWatch(); renderHomeMap(); }
   if (S.screen === 'record' && S.active) showTrace(S.active);
   if (S.screen === 'route' && S.route){ if (watchId == null) startWatch(); showTrace(S.route); }
   if (S.screen === 'nav'){ updateLive(); drawNav(); }
@@ -1094,6 +1111,8 @@ function tick(){
     if (tickCount % 3 === 0) showTrace(S.active);
   } else if (S.screen === 'nav'){
     updateLive();
+  } else if (S.screen === 'home' && tickCount % 4 === 0){
+    renderHomeMap();
   } else if (S.screen === 'route' && S.fix && tickCount % 6 === 0){
     showTrace(S.route);
   }
@@ -1239,6 +1258,9 @@ window.__masar = {
   go: function(s){ S.screen = s; render(); }
 };
 
+if ('serviceWorker' in navigator && location.protocol === 'https:'){
+  navigator.serviceWorker.register('sw.js').catch(function(){});
+}
 boot();
 })();
 </script>
