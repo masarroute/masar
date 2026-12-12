@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#0d1117">
 <meta name="mobile-web-app-capable" content="yes">
 <title>مسار — سجّل طريقك وارجع عليه</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1117'/%3E%3Cpath d='M14 46c10-4 8-16 18-18s10 10 18 6' stroke='%2373a89a' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='46' r='5' fill='%23e5484d'/%3E%3Ccircle cx='50' cy='34' r='5' fill='%23ffb224'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -62,6 +64,12 @@ p{margin:0}
 .hero{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0}
 .hero .v{font-size:54px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-0.03em;line-height:1.1}
 .hero .k{font-size:13px;color:var(--ink3)}
+.mapbox{width:100%;border-radius:var(--r);border:1px solid var(--line);background:#0a0e13;overflow:hidden;z-index:0}
+.leaflet-container{background:#0a0e13;font:inherit}
+.leaflet-control-attribution{background:rgba(13,17,23,.8)!important;color:#98a3b3!important;font-size:10px!important}
+.leaflet-control-attribution a{color:#bfe0d8!important}
+.mearrow{width:36px;height:36px;display:flex;align-items:center;justify-content:center}
+.mearrow svg{filter:drop-shadow(0 0 3px rgba(0,0,0,.9))}
 canvas{display:block;width:100%;border-radius:var(--r);background:#0a0e13;border:1px solid var(--line);touch-action:manipulation}
 .list{display:flex;flex-direction:column;gap:10px}
 .item{display:flex;flex-direction:column;gap:4px;background:var(--surface);border:1px solid var(--line);
@@ -671,7 +679,13 @@ function drawTrace(cv, route){
   scaleBar(ctx, w, h, scale);
 }
 function drawNav(){
-  var cv = document.getElementById('navmap');
+  var box = document.getElementById('navmap'), fb = document.getElementById('navmapc');
+  if (box && window.L && renderNavMap()){ if (fb) fb.style.display = 'none'; return; }
+  if (box) box.style.display = 'none';
+  if (fb){ fb.style.display = 'block'; drawNavCanvas(); }
+}
+function drawNavCanvas(){
+  var cv = document.getElementById('navmapc');
   if (!cv || !S.nav || !S.route) return;
   var c = setupCanvas(cv), ctx = c.ctx, w = c.w, h = c.h;
   ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#0a0e13'; ctx.fillRect(0, 0, w, h);
@@ -728,6 +742,103 @@ function drawNav(){
   ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('ش', 0, 22); ctx.restore(); ctx.textAlign = 'start';
   scaleBar(ctx, w, h, scale);
 }
+
+/* ================= maps (leaflet + openstreetmap) ================= */
+var TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+var TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+var mapState = { trace: null, nav: null };
+
+function mapFor(kind){
+  if (!window.L) return null;
+  var el = document.getElementById(kind === 'nav' ? 'navmap' : 'map');
+  if (!el) return null;
+  var st = mapState[kind];
+  if (st && st.el === el) return st;
+  if (st && st.map){ try { st.map.remove(); } catch (e) {} }
+  var map = L.map(el, { zoomControl: false, preferCanvas: true });
+  var tiles = L.tileLayer(TILE_URL, { maxZoom: 19, minZoom: 3, attribution: TILE_ATTR, crossOrigin: true });
+  var errs = 0;
+  tiles.on('tileerror', function(){
+    errs++;
+    if (errs === 4) toast('الخريطة مش بتحمّل دلوقتي — المسار مرسوم من غيرها');
+  });
+  tiles.addTo(map);
+  L.control.zoom({ position: 'bottomleft' }).addTo(map);
+  st = { el: el, map: map, layer: L.layerGroup().addTo(map) };
+  mapState[kind] = st;
+  setTimeout(function(){ try { map.invalidateSize(); } catch (e) {} }, 80);
+  return st;
+}
+function speedRuns(pts){
+  var runs = [], cur = null;
+  for (var i = 1; i < pts.length; i++){
+    var c = speedColor(ptSpeed(pts[i]));
+    var a = [ptLat(pts[i-1]), ptLon(pts[i-1])], b = [ptLat(pts[i]), ptLon(pts[i])];
+    if (!cur || cur.color !== c){ cur = { color: c, pts: [a, b] }; runs.push(cur); }
+    else cur.pts.push(b);
+  }
+  return runs;
+}
+function renderTraceMap(route){
+  var st = mapFor('trace');
+  if (!st || !route || !route.pts || route.pts.length < 2) return false;
+  st.layer.clearLayers();
+  speedRuns(route.pts).forEach(function(run){
+    L.polyline(run.pts, { color: run.color, weight: 6, opacity: 0.95, lineJoin: 'round', lineCap: 'round' }).addTo(st.layer);
+  });
+  (route.bumps || []).forEach(function(b){
+    L.circleMarker([b.lat, b.lon], { radius: 7, color: '#241a05', weight: 2, fillColor: '#ffb224', fillOpacity: 1 })
+      .bindTooltip('مطب', { direction: 'top' }).addTo(st.layer);
+  });
+  var p0 = route.pts[0], p1 = route.pts[route.pts.length - 1];
+  L.circleMarker([ptLat(p0), ptLon(p0)], { radius: 8, color: '#0a0e13', weight: 2, fillColor: '#46a758', fillOpacity: 1 })
+    .bindTooltip('البداية', { direction: 'top' }).addTo(st.layer);
+  L.circleMarker([ptLat(p1), ptLon(p1)], { radius: 8, color: '#0a0e13', weight: 2, fillColor: '#e5484d', fillOpacity: 1 })
+    .bindTooltip('الوصول', { direction: 'top' }).addTo(st.layer);
+  var b = L.latLngBounds(route.pts.map(function(p){ return [ptLat(p), ptLon(p)]; }));
+  st.map.fitBounds(b, { padding: [26, 26] });
+  return true;
+}
+function meIcon(heading){
+  var rot = (heading || 0).toFixed(0);
+  return L.divIcon({
+    className: 'meicon',
+    html: '<div class="mearrow"><svg width="34" height="34" viewBox="0 0 34 34" style="transform:rotate(' + rot + 'deg)">' +
+          '<circle cx="17" cy="17" r="15" fill="rgba(115,168,154,.25)"/>' +
+          '<path d="M17 5 L26 27 L17 21 L8 27 Z" fill="#f2f5f8" stroke="#0a0e13" stroke-width="2"/></svg></div>',
+    iconSize: [36, 36], iconAnchor: [18, 18]
+  });
+}
+function renderNavMap(){
+  var n = S.nav, r = S.route;
+  if (!n || !r) return false;
+  var st = mapFor('nav');
+  if (!st) return false;
+  var pos = n.pos || S.fix;
+  if (!pos || !n.proj) return false;
+  st.layer.clearLayers();
+  var all = r.pts.map(function(p){ return [ptLat(p), ptLon(p)]; });
+  L.polyline(all, { color: '#3a4552', weight: 9, opacity: 0.9 }).addTo(st.layer);
+  var aheadPts = [];
+  for (var i = 0; i < r.pts.length; i++){
+    var ahead = n.dir === 'back' ? (n.cum[i] <= n.proj.along) : (n.cum[i] >= n.proj.along);
+    if (ahead) aheadPts.push([ptLat(r.pts[i]), ptLon(r.pts[i])]);
+  }
+  if (aheadPts.length > 1) L.polyline(aheadPts, { color: '#73a89a', weight: 9, opacity: 1 }).addTo(st.layer);
+  var target = n.dir === 'back' ? r.pts[0] : r.pts[r.pts.length - 1];
+  L.circleMarker([ptLat(target), ptLon(target)], { radius: 9, color: '#0a0e13', weight: 3, fillColor: '#46a758', fillOpacity: 1 })
+    .bindTooltip(n.dir === 'back' ? 'نقطة البداية' : 'الوصول', { direction: 'top' }).addTo(st.layer);
+  (r.bumps || []).forEach(function(b){
+    L.circleMarker([b.lat, b.lon], { radius: 6, color: '#241a05', weight: 2, fillColor: '#ffb224', fillOpacity: 1 }).addTo(st.layer);
+  });
+  if (n.off > 20 && n.proj){
+    L.polyline([[pos.lat, pos.lon], [n.proj.lat, n.proj.lon]], { color: '#e5484d', weight: 2, dashArray: '6 6' }).addTo(st.layer);
+  }
+  L.marker([pos.lat, pos.lon], { icon: meIcon(n.heading), interactive: false, zIndexOffset: 1000 }).addTo(st.layer);
+  st.map.setView([pos.lat, pos.lon], st.map.getZoom() || 16, { animate: false });
+  return true;
+}
+
 /* ================= screens ================= */
 function gpsChip(){
   var acc = S.fix ? S.fix.acc : null, cls = 'bad', txt = 'مفيش إشارة GPS';
@@ -788,7 +899,8 @@ function screenRecord(){
       '<div class="stat"><div class="v" id="spd">' + fmtSpeed(S.fix && S.fix.speed != null ? S.fix.speed * 3.6 : 0) + '</div><div class="k">كم/س دلوقتي</div></div>' +
       '<div class="stat"><div class="v" id="avg">' + fmtSpeed(t.moving > 3 ? (t.total / t.moving) * 3.6 : 0) + '</div><div class="k">المتوسط</div></div>' +
     '</div>' +
-    '<canvas id="map" style="height:36vh;min-height:180px"></canvas>' +
+    '<div id="map" class="mapbox" style="height:36vh;min-height:180px"></div>' +
+    '<canvas id="mapc" style="display:none;height:36vh;min-height:180px"></canvas>' +
     '<div id="warn">' + (r.paused ? '<div class="banner warn">التسجيل متوقف مؤقتًا.</div>' : '') + '</div>' +
     '<div class="bottombar">' +
       '<button class="btn big danger" data-act="stop" style="flex:2">■ إيقاف وحفظ</button>' +
@@ -840,7 +952,8 @@ function screenRoute(){
     '<div class="top"><button class="iconbtn" data-act="home">رجوع</button><span class="tiny">' + fmtDate(r.startedAt) + ' • ' + fmtClock(r.startedAt) + '</span></div>' +
     '<h2>' + esc(r.name) + '</h2>' +
     '<div class="muted">' + (r.place ? esc(r.place) + ' • ' : '') + 'وصلت ' + fmtClock(r.endedAt || r.startedAt) + '</div>' +
-    '<canvas id="map" style="height:40vh;min-height:200px"></canvas>' +
+    '<div id="map" class="mapbox" style="height:40vh;min-height:200px"></div>' +
+    '<canvas id="mapc" style="display:none;height:40vh;min-height:200px"></canvas>' +
     '<div class="legend"><span>بطيء</span><div class="bar"></div><span>سريع</span></div>' +
     '<div class="stats">' +
       '<div class="stat"><div class="v">' + fmtDist(t.total) + '</div><div class="k">المسافة</div></div>' +
@@ -866,7 +979,8 @@ function screenNav(){
   var info = instrText();
   return '<div class="screen">' +
     '<div class="navpanel"><div class="instr" id="instr">' + esc(info.i) + '</div><div class="sub" id="sub">' + esc(info.s) + '</div></div>' +
-    '<canvas id="navmap" style="height:46vh;min-height:230px"></canvas>' +
+    '<div id="navmap" class="mapbox" style="height:46vh;min-height:230px"></div>' +
+    '<canvas id="navmapc" style="display:none;height:46vh;min-height:230px"></canvas>' +
     '<div class="stats">' +
       '<div class="stat"><div class="v" id="rem">' + fmtDist(n.remaining) + '</div><div class="k">باقي</div></div>' +
       '<div class="stat"><div class="v" id="eta">' + etaText() + '</div><div class="k">الوقت المتوقع</div></div>' +
@@ -930,10 +1044,16 @@ function render(){
   afterRender();
 }
 function afterRender(){
-  if (S.screen === 'record' && S.active) drawTrace(document.getElementById('map'), S.active);
-  if (S.screen === 'route' && S.route) drawTrace(document.getElementById('map'), S.route);
-  if (S.screen === 'nav'){ drawNav(); updateLive(); }
+  if (S.screen === 'record' && S.active) showTrace(S.active);
+  if (S.screen === 'route' && S.route) showTrace(S.route);
+  if (S.screen === 'nav'){ updateLive(); drawNav(); }
   updateLive();
+}
+function showTrace(route){
+  var box = document.getElementById('map'), fb = document.getElementById('mapc');
+  if (box && window.L && renderTraceMap(route)){ if (fb) fb.style.display = 'none'; return; }
+  if (box) box.style.display = 'none';
+  if (fb){ fb.style.display = 'block'; drawTrace(fb, route); }
 }
 function updateLive(){
   if (S.screen === 'record' && S.active){
@@ -958,7 +1078,7 @@ function tick(){
   tickCount++;
   if (S.screen === 'record' && S.active){
     updateLive();
-    if (tickCount % 3 === 0) drawTrace(document.getElementById('map'), S.active);
+    if (tickCount % 3 === 0) showTrace(S.active);
   } else if (S.screen === 'nav'){
     updateLive();
   }
