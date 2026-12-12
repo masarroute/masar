@@ -141,7 +141,10 @@ jobs:
           import androidx.webkit.WebViewAssetLoader;
 
           public class MainActivity extends Activity {
+              static final String REMOTE_URL = "https://masarroute.github.io/masar/?app=1";
+              static final String LOCAL_URL = "https://appassets.androidplatform.net/assets/index.html";
               static MainActivity inst;
+              private boolean fellBack = false;
               private WebView web;
               private final Handler ui = new Handler(Looper.getMainLooper());
               private boolean tracking = false;
@@ -171,6 +174,13 @@ jobs:
                       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                           return loader.shouldInterceptRequest(request.getUrl());
                       }
+                      @Override
+                      public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                          if (request.isForMainFrame() && !fellBack) {
+                              fellBack = true;
+                              view.loadUrl(LOCAL_URL);
+                          }
+                      }
                   });
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
@@ -179,7 +189,7 @@ jobs:
                       }
                   });
                   setContentView(web);
-                  web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+                  web.loadUrl(REMOTE_URL);
                   if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                       requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS}, 1);
                   }
@@ -347,8 +357,8 @@ jobs:
       - name: Publish APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1
-          name: مسار 1.1
+          tag_name: v1.2
+          name: مسار 1.2
           body: نسخة تجريبية من تطبيق مسار.
           files: app/build/outputs/apk/debug/app-debug.apk
 
